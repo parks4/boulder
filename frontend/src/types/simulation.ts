@@ -10,6 +10,9 @@ export interface ExtraSeriesEntry {
   x_label: string;
   y: number[];
   y_label: string;
+  /** Optional second quantity on the same x, drawn against a right-hand axis. */
+  y2?: number[];
+  y2_label?: string;
 }
 
 /** Time-series data for a single reactor. */

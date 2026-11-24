@@ -2,6 +2,7 @@
 
 import dataclasses
 import logging
+import math
 import threading
 import time
 from dataclasses import dataclass, field
@@ -61,6 +62,60 @@ def design_warnings_of(reactor: Any) -> List[str]:
         return []
 
 
+def flow_properties_of(
+    converter: Any, reactor_id: str, reactor: Any
+) -> Dict[str, float]:
+    """Return the reactor's geometry-dependent flow properties, ``{}`` if none apply.
+
+    Only geometry set explicitly in the node's YAML properties counts; a
+    default volume or section would give a meaningless number.
+
+    - ``velocity`` [m/s]: outlet mean gas velocity ṁ/(ρ·S) of a flow reactor
+      whose section is given (``area``, or ``diameter`` for a round duct).
+    - ``space_time`` [s]: V/Q₀, the volume over the inlet volumetric flow
+      (each inlet at its own upstream density), for a reactor whose
+      ``volume`` is given.
+
+    ṁ and Q₀ come from the solved flow devices around the reactor; a device
+    that cannot report its flow (network not initialized) drops the property.
+    """
+    nodes = (getattr(converter, "_last_config", None) or {}).get("nodes") or []
+    props = next(
+        (n.get("properties") or {} for n in nodes if n.get("id") == reactor_id), {}
+    )
+    devices = list((getattr(converter, "connections", None) or {}).values())
+    out: Dict[str, float] = {}
+    try:
+        inlets = [d for d in devices if d.downstream is reactor]
+        outlets = [d for d in devices if d.upstream is reactor]
+        if "area" in props or "diameter" in props:
+            section = (
+                float(props["area"])
+                if "area" in props
+                else math.pi / 4 * float(props["diameter"]) ** 2
+            )
+            mdot = sum(d.mass_flow_rate for d in (outlets or inlets))
+            if section > 0 and mdot > 0:
+                out["velocity"] = mdot / (reactor.phase.density * section)
+        if "volume" in props and inlets:
+            q0 = sum(d.mass_flow_rate / d.upstream.phase.density for d in inlets)
+            if q0 > 0:
+                out["space_time"] = float(props["volume"]) / q0
+    except Exception as e:  # noqa: BLE001 - optional figures must not sink the report
+        logger.debug(f"No flow properties for {reactor_id}: {e}")
+    return out
+
+
+def _flow_lines(flow: Mapping[str, float]) -> str:
+    """Format the flow properties as extra ``reactor_report`` lines."""
+    lines = ""
+    if "velocity" in flow:
+        lines += f"\nOutlet velocity: {flow['velocity']:.3g} m/s"
+    if "space_time" in flow:
+        lines += f"\nSpace time (V/Q₀): {flow['space_time']:.3g} s"
+    return lines
+
+
 def generate_reactor_reports(converter: Any, results: Dict[str, Any]) -> Dict[str, Any]:
     """Generate reactor reports for thermo analysis.
 
@@ -111,7 +166,9 @@ def generate_reactor_reports(converter: Any, results: Dict[str, Any]) -> Dict[st
 
                     # Generate thermo report (display temperature in °C)
                     final_T_c = final_T - 273.15
+                    flow = flow_properties_of(converter, reactor_id, reactor)
                     reactor_reports[reactor_id] = {
+                        **flow,
                         "T": final_T,
                         "P": final_P,
                         "X": final_X,
@@ -120,7 +177,8 @@ def generate_reactor_reports(converter: Any, results: Dict[str, Any]) -> Dict[st
                         "mass_fractions": phase.Y.tolist(),
                         # Generate formatted reports for UI display
                         "reactor_report": f"Temperature: {final_T_c:.2f} °C\nPressure: "
-                        f"{final_P:.2e} Pa\nVolume: {reactor.volume:.2e} m³",
+                        f"{final_P:.2e} Pa\nVolume: {reactor.volume:.2e} m³"
+                        + _flow_lines(flow),
                         # Use the reactor's own phase to ensure mechanism matches reactor
                         "thermo_report": phase.report(),
                         "warnings": design_warnings_of(reactor),
