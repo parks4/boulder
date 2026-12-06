@@ -292,7 +292,11 @@ export function PlotsTab({ data }: Props) {
         )}
 
         {/* Extra plugin-defined series: one additional chart per entry, dynamically. */}
-        {(reactorSeries.extra_series ?? []).map((series, i) => (
+        {/* An entry with y2 draws it on a right-hand axis in the same chart. */}
+        {(reactorSeries.extra_series ?? []).map((series, i) => {
+          const hasY2 = Array.isArray(series.y2);
+          const mode = traceModeForSamples(series.x.length);
+          return (
           <div key={`${series.name}-${i}`}>
             <Plot
               data={[
@@ -300,10 +304,23 @@ export function PlotsTab({ data }: Props) {
                   x: series.x,
                   y: series.y,
                   type: "scatter",
-                  mode: traceModeForSamples(series.x.length),
-                  name: series.name,
+                  mode,
+                  name: hasY2 ? series.y_label : series.name,
                   line: { width: 2 },
                 },
+                ...(hasY2
+                  ? [
+                      {
+                        x: series.x,
+                        y: series.y2,
+                        type: "scatter" as const,
+                        mode,
+                        name: series.y2_label ?? "",
+                        yaxis: "y2",
+                        line: { width: 2, dash: "dash" as const },
+                      },
+                    ]
+                  : []),
               ]}
               layout={{
                 ...layoutDefaults,
@@ -314,6 +331,17 @@ export function PlotsTab({ data }: Props) {
                   ...xRangeProps,
                 },
                 yaxis: { title: { text: series.y_label, font: { size: 12 } }, gridcolor },
+                ...(hasY2 && {
+                  yaxis2: {
+                    title: { text: series.y2_label ?? "", font: { size: 12 } },
+                    overlaying: "y" as const,
+                    side: "right" as const,
+                    showgrid: false,
+                  },
+                  margin: { ...layoutDefaults.margin, r: 70 },
+                  legend: { orientation: "h" as const, x: 0, y: -0.3 },
+                  height: 340,
+                }),
               }}
               config={{ responsive: true, displayModeBar: false }}
               onRelayout={syncXRelayout}
@@ -321,7 +349,8 @@ export function PlotsTab({ data }: Props) {
               className="w-full"
             />
           </div>
-        ))}
+          );
+        })}
       </div>
     );
   }

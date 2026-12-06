@@ -25,6 +25,7 @@ interface PlotProps {
   data: PlotTrace[];
   layout?: {
     yaxis?: Record<string, unknown>;
+    yaxis2?: Record<string, unknown>;
     title?: { text?: string };
     uirevision?: string | null;
   };
@@ -171,6 +172,47 @@ describe("PlotsTab", () => {
     );
     expect(extraPlot).toBeDefined();
     expect(extraPlot?.data[0]).toMatchObject({ x: [0, 1, 2], y: [10, 20, 30] });
+    expect(extraPlot?.data).toHaveLength(1);
+    expect(extraPlot?.layout?.yaxis2).toBeUndefined();
+  });
+
+  it("draws an extra_series entry's y2 on a right-hand axis of the same chart", () => {
+    const data = {
+      is_running: false,
+      is_complete: true,
+      times: [],
+      reactors_series: {
+        pfr: {
+          is_spatial: true,
+          x: [0, 1, 2],
+          T: [1200, 1210, 1220],
+          P: [101325, 101325, 101325],
+          X: {},
+          Y: {},
+          extra_series: [
+            {
+              name: "two quantities",
+              x: [0, 1, 2],
+              x_label: "Position (m)",
+              y: [10, 20, 30],
+              y_label: "First unit",
+              y2: [1, 2, 3],
+              y2_label: "Second unit",
+            },
+          ],
+        },
+      },
+    } as unknown as SimulationProgress;
+
+    useSelectionStore.setState({
+      selectedElement: { type: "node", data: { id: "pfr" } },
+    });
+    render(<PlotsTab data={data} />);
+
+    const plot = plotCalls.find((p) => p.layout?.title?.text === "two quantities");
+    expect(plot?.data).toHaveLength(2);
+    expect(plot?.data[1]).toMatchObject({ y: [1, 2, 3], yaxis: "y2", name: "Second unit" });
+    expect(plot?.layout?.yaxis2).toMatchObject({ overlaying: "y", side: "right" });
   });
 
   it("applies per-node plot_options.hide_species/show_species to mole fraction traces", () => {
